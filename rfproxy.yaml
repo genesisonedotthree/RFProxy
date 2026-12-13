@@ -1,0 +1,85 @@
+# Board: Espressif ESP32-C6-DevKitM-1 (Espressif)
+# Definition: definitions/boards/esp32-c6-devkitm-1/manifest.yaml
+
+esphome:
+  name: rfproxy
+  friendly_name: RFProxy
+
+esp32:
+  variant: esp32c6
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: "bSCdXBKO+9AMsP7KYl0njHB3GCx8JAGzpZaVezXSE9Q="
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: RFProxy Fallback Hotspot
+    password: "ApjrvXQNKWof"
+
+captive_portal:
+
+# 1. SPI-Bus für die Kommunikation mit dem CC1101
+spi:
+  clk_pin: GPIO6
+  mosi_pin: GPIO7
+  miso_pin: GPIO2
+
+# 2. CC1101 Transceiver-Konfiguration
+cc1101:
+  id: cc1101_radio
+  cs_pin: GPIO10
+  frequency: 433.92MHz
+  modulation_type: ASK/OOK # Standard für die meisten 433MHz-Steckdosen/Fernbedienungen
+  output_power: 10         # Sendeleistung in dBm (Maximalwert: 11)
+  # Hinweis: gdo0_pin hier NICHT angeben, da Dual-Pin genutzt wird
+
+# 3. Sender (verbunden mit CC1101 GDO0)
+remote_transmitter:
+  id: rf_tx
+  pin: GPIO4
+  carrier_duty_percent: 100% # Muss bei RF zwingend 100% sein
+  on_transmit:
+    then:
+      - cc1101.begin_tx: cc1101_radio
+  on_complete:
+    then:
+      - cc1101.begin_rx: cc1101_radio
+# 4. Empfänger (verbunden mit CC1101 GDO2)
+remote_receiver:
+  id: rf_rx
+  pin: GPIO5
+  # Optional für Debugging im Log auskommentieren:
+  # dump: raw
+
+# 5. Home Assistant RF-Proxy Entitäten
+radio_frequency:
+  - platform: ir_rf_proxy
+    name: "433MHz RF Transmitter"
+    frequency: 433.92MHz
+    remote_transmitter_id: rf_tx
+    # Erlaubt Home Assistant bei Bedarf die Frequenz dynamisch anzupassen
+    on_control:
+      then:
+        - if:
+            condition:
+              lambda: "return x.get_frequency().has_value() && *x.get_frequency() > 0;"
+            then:
+              - cc1101.set_frequency:
+                  id: cc1101_radio
+                  value: !lambda "return *x.get_frequency();"
+
+  - platform: ir_rf_proxy
+    name: "433MHz RF Receiver"
+    frequency: 433.92MHz
+    remote_receiver_id: rf_rx
